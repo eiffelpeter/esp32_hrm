@@ -1,28 +1,24 @@
 #ifndef BLEHelper_h
 #define BLEHelper_h
-#include <BLEUUID.h> // Unique to ESP32 BLE Arduino
-#include <BLEDevice.h>
-#include <BLEUtils.h>
-#include <BLEServer.h>
-#include "arduino.h"
 
-class BLEHelper : public BLEServerCallbacks
+#include <Arduino.h>
+#include <BLE.h> // v4.0 單一 include，取代 BLEDevice.h / BLEServer.h / BLEUtils.h / BLEUUID.h
+
+class BLEHelper
 {
 public:
   BLEHelper();
   void setup();
   void notifyHeartRate(unsigned int heartRate);
   void notifyBatteryLevel(uint8_t level);
-  void onConnect(BLEServer *pServer);
-  void onDisconnect(BLEServer *pServer);
-  bool connected;
+  volatile bool connected = false; // 由 BLE task 寫入、loop() 讀取
 
 private:
-  BLECharacteristic *_measurementCharacteristics = NULL;
-  BLECharacteristic *_sensorLocationCharacteristics = NULL;
-  BLECharacteristic *_controlPointCharacteristics = NULL;
-  BLECharacteristic *_batteryLevelCharacteristics = NULL;
-  void startAdvertising(BLEServer *pServer);
+  BLECharacteristic _measurementCharacteristics;
+  BLECharacteristic _sensorLocationCharacteristics;
+  BLECharacteristic _controlPointCharacteristics;
+  BLECharacteristic _batteryLevelCharacteristics;
+  void startAdvertising();
 };
 
 #endif

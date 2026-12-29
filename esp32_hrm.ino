@@ -15,7 +15,7 @@ void setup() {
   Serial.begin(115200);
   for (unsigned long const serialBeginTime = millis(); !Serial && (millis() - serialBeginTime <= 5000);) {}
 #if CONFIG_IDF_TARGET_ESP32S3
-  rgbLedWrite(RGB_BUILTIN, 0, 0, /*RGB_BRIGHTNESS*/ 8);  // Blue
+  rgbLedWrite(LED_BUILTIN, 0, 0, /*RGB_BRIGHTNESS*/ 8);  // Blue
 #else
   pinMode(LED_BUILTIN, OUTPUT);
 #endif
@@ -51,13 +51,13 @@ void loop() {
       //bleHelper.notifyBatteryLevel(batteryLevel);
 
 #if CONFIG_IDF_TARGET_ESP32S3
-      rgbLedWrite(RGB_BUILTIN, 0, 0, /*RGB_BRIGHTNESS*/ 8);  // Blue
+      rgbLedWrite(LED_BUILTIN, 0, /*RGB_BRIGHTNESS*/ 8, 0);  // Green
 #else
       digitalWrite(LED_BUILTIN, HIGH);
 #endif
     } else {
 #if CONFIG_IDF_TARGET_ESP32S3
-      rgbLedWrite(RGB_BUILTIN, 0, 0, toggle ? /*RGB_BRIGHTNESS*/ 8 : 0);
+      rgbLedWrite(LED_BUILTIN, 0, 0, toggle ? /*RGB_BRIGHTNESS*/ 8 : 0);  // Blue blink
 #else
       digitalWrite(LED_BUILTIN, toggle ? HIGH : LOW);
 #endif

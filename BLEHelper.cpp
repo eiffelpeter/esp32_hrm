@@ -1,16 +1,17 @@
-#include <BLEUUID.h> // Unique to ESP32 BLE Arduino
-#include <BLEDevice.h>
-#include <BLEUtils.h>
-#include <BLEServer.h>
-#include <BLE2902.h>
-
-#include "esp_mac.h"// For esp_read_mac
-#include "arduino.h"
 #include "BLEHelper.hh"
 
-#define hrmServiceId BLEUUID((uint16_t)0x180D)
-#define deviceInformationServiceId BLEUUID((uint16_t)0x180A)
-#define batteryLevelServiceId BLEUUID((uint16_t)0x180F)
+#include "esp_mac.h" // For esp_read_mac
+
+static const BLEUUID hrmServiceId((uint16_t)0x180D);
+static const BLEUUID deviceInformationServiceId((uint16_t)0x180A);
+static const BLEUUID batteryLevelServiceId((uint16_t)0x180F);
+
+static const BLEUUID heartRateMeasurementId((uint16_t)0x2A37);
+static const BLEUUID bodySensorLocationId((uint16_t)0x2A38);
+static const BLEUUID firmwareRevisionId((uint16_t)0x2A26);
+static const BLEUUID hardwareRevisionId((uint16_t)0x2A27);
+static const BLEUUID manufacturerNameId((uint16_t)0x2A29);
+static const BLEUUID batteryLevelId((uint16_t)0x2A19);
 
 BLEHelper::BLEHelper()
 {
@@ -22,19 +23,34 @@ void BLEHelper::setup()
     esp_read_mac(mac, ESP_MAC_BT); // Read the Bluetooth MAC address
 
     char deviceName[30];
-    sprintf(deviceName, "HRM_%02X%02X%02X", mac[3], mac[4], mac[5]);
+    snprintf(deviceName, sizeof(deviceName), "HRM_%02X%02X%02X", mac[3], mac[4], mac[5]);
 
-    BLEDevice::init(deviceName);
-    BLEServer *pServer = BLEDevice::createServer();
-    pServer->setCallbacks(this);
+    BTStatus status = BLE.begin(deviceName);
+    if (!status) {
+        Serial.printf("BLE.begin failed: %s\n", status.toString());
+        return;
+    }
 
-    BLEService *hrmService = pServer->createService(hrmServiceId);
+    BLEServer server = BLE.createServer();
 
-    _measurementCharacteristics = hrmService->createCharacteristic(
-        BLEUUID((uint16_t)0x2A37), BLECharacteristic::PROPERTY_NOTIFY);
+    server.onConnect([this](BLEServer &s, const BLEConnInfo &conn) {
+        Serial.println("onConnect");
+        connected = true;
+    });
+    server.onDisconnect([this](BLEServer &s, const BLEConnInfo &conn, uint8_t reason) {
+        Serial.printf("onDisconnect, reason: 0x%02X\n", reason);
+        connected = false;
+    });
+    server.advertiseOnDisconnect(true); // 斷線後自動重新廣播
 
-    // Client Characteristic Configuration
-    _measurementCharacteristics->addDescriptor(new BLE2902());
+    BLEService hrmService = server.createService(hrmServiceId);
+
+    // Heart Rate Measurement：只有 Notify，CCCD (0x2902) 會自動建立
+    _measurementCharacteristics = hrmService.createCharacteristic(
+        heartRateMeasurementId, BLEProperty::Notify, BLEPermission::None);
+
+    // Characteristic User Description (0x2901)
+    _measurementCharacteristics.setDescription("Demo fake bpm");
 
     // Body Sensor Location
     /*
@@ -45,64 +61,55 @@ void BLEHelper::setup()
     0x04 Hand
     0x05 Ear Lobe
     0x06 Foot
-    0x07??xFF Reserved for Future Use*/
-    byte sensorLocationValue[1] = { 0x01 }; // Chest
-    BLECharacteristic *sensorLocation = hrmService->createCharacteristic(BLEUUID((uint16_t)0x2A38), BLECharacteristic::PROPERTY_READ);
-    sensorLocation->setValue(sensorLocationValue, 1);
-
-    // Characteristic User Description
-    BLEDescriptor userDescription(BLEUUID((uint16_t)0x2901));
-    userDescription.setValue("Demo 50-60 bpm");
-    _measurementCharacteristics->addDescriptor(&userDescription);
+    0x07-0xFF Reserved for Future Use*/
+    const uint8_t sensorLocationValue[1] = { 0x01 }; // Chest
+    _sensorLocationCharacteristics = hrmService.createCharacteristic(
+        bodySensorLocationId, BLEProperty::Read, BLEPermission::ReadOpen);
+    _sensorLocationCharacteristics.setValue(sensorLocationValue, 1);
 
     // Device Information Service - Did not help by it self.
-    BLEService *deviceInformationService = pServer->createService(deviceInformationServiceId);
-    BLECharacteristic *firmware = deviceInformationService->createCharacteristic(BLEUUID((uint16_t)0x2A26), BLECharacteristic::PROPERTY_READ);
-    firmware->setValue("1.2.3");
-    BLECharacteristic *hardware = deviceInformationService->createCharacteristic(BLEUUID((uint16_t)0x2A27), BLECharacteristic::PROPERTY_READ);
-    hardware->setValue("4.5.6");
-    BLECharacteristic *manufacturer = deviceInformationService->createCharacteristic(BLEUUID((uint16_t)0x2A29), BLECharacteristic::PROPERTY_READ);
-    manufacturer->setValue("ACME");
+    BLEService deviceInformationService = server.createService(deviceInformationServiceId);
+    // 注意：一定要包成 String()。直接傳 "1.2.3" 會多送一個結尾的 '\0'。
+    BLECharacteristic firmware = deviceInformationService.createCharacteristic(
+        firmwareRevisionId, BLEProperty::Read, BLEPermission::ReadOpen);
+    firmware.setValue(String("1.2.3"));
+    BLECharacteristic hardware = deviceInformationService.createCharacteristic(
+        hardwareRevisionId, BLEProperty::Read, BLEPermission::ReadOpen);
+    hardware.setValue(String("4.5.6"));
+    BLECharacteristic manufacturer = deviceInformationService.createCharacteristic(
+        manufacturerNameId, BLEProperty::Read, BLEPermission::ReadOpen);
+    manufacturer.setValue(String("JHT"));
 
-  //  BLEService *batteryLevelService = pServer->createService(batteryLevelServiceId);
-  //  _batteryLevelCharacteristics = batteryLevelService->createCharacteristic(BLEUUID((uint16_t)0x2A19), BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-  //  _batteryLevelCharacteristics->addDescriptor(new BLE2902());
+  //  BLEService batteryLevelService = server.createService(batteryLevelServiceId);
+  //  _batteryLevelCharacteristics = batteryLevelService.createCharacteristic(
+  //      batteryLevelId, BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
 
-    deviceInformationService->start();
-    hrmService->start();
-  //  batteryLevelService->start();
-    this->startAdvertising(pServer);
+    status = server.start(); // v4.0 必要：建立完所有 service 後、廣播前呼叫
+    if (!status) {
+        Serial.printf("server.start failed: %s\n", status.toString());
+        return;
+    }
 
-    String macAddress = BLEDevice::getAddress().toString();
+    startAdvertising();
+
     Serial.print("ESP32 BLE MAC Address: ");
-    Serial.println(macAddress.c_str());
+    Serial.println(BLE.getAddress().toString());
 }
 
-void BLEHelper::onConnect(BLEServer *pServer)
+void BLEHelper::startAdvertising()
 {
-    Serial.println("onConnect");
-    connected = true;
-};
+    BLEAdvertising advertising = BLE.getAdvertising();
 
-void BLEHelper::onDisconnect(BLEServer *pServer)
-{
-    Serial.println("onDisconnect");
-    connected = false;
+    advertising.addServiceUUID(hrmServiceId);
 
-    BLEDevice::startAdvertising(); // peter
-}
+    // If this line is left out, nrfConnect will show duplicated services.
+    // (v4.0 的 minPreferred 預設就是 0，不需要再呼叫 setMinPreferred)
+    advertising.setScanResponse(false);
 
-void BLEHelper::startAdvertising(BLEServer *pServer)
-{
-    BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
-
-    pAdvertising->addServiceUUID(hrmServiceId);
-
-    // If the following two lines are left out, nrfConnect will show duplicated services.
-    pAdvertising->setScanResponse(false);
-    pAdvertising->setMinPreferred(0x0); // set value to 0x00 to not advertise this parameter
-
-    BLEDevice::startAdvertising();
+    BTStatus status = BLE.startAdvertising();
+    if (!status) {
+        Serial.printf("startAdvertising failed: %s\n", status.toString());
+    }
 }
 
 void BLEHelper::notifyHeartRate(unsigned int heartRate)
@@ -120,7 +127,7 @@ void BLEHelper::notifyHeartRate(unsigned int heartRate)
         Bit 3   - Energy Expended Status
                     0 = Energy Expended field is not present
                     1 = Energy Expended field is present. Units: kilo Joules
-        Bit 3   - RR-Interval bit
+        Bit 4   - RR-Interval bit
                     0 = RR-Interval values are not present.
                     1 = One or more RR-Interval values are present.
         Bit 5-7 - Reserved
@@ -131,21 +138,23 @@ void BLEHelper::notifyHeartRate(unsigned int heartRate)
     */
 
     // Flags = Format uint16
-    byte cscMeasurementFlags = 0b00000001;
+    const uint8_t flags = 0b00000001;
 
     // Flags + Heart rate (uint16) = 3 bytes
-    byte value[3] = { cscMeasurementFlags, 0, 0 };
+    uint8_t value[3] = { flags, 0, 0 };
 
     value[1] = heartRate & 0xFF;
     value[2] = (heartRate >> 8) & 0xFF;
 
-    _measurementCharacteristics->setValue(value, 3);
-    _measurementCharacteristics->notify();
+    _measurementCharacteristics.setValue(value, sizeof(value));
+    _measurementCharacteristics.notify();
 }
 
 void BLEHelper::notifyBatteryLevel(uint8_t level)
 {
-    byte value[1] = { level };
-    _batteryLevelCharacteristics->setValue(value, 1);
-    _batteryLevelCharacteristics->notify();
+    if (!_batteryLevelCharacteristics) {
+        return; // Battery Service 目前沒有建立
+    }
+    _batteryLevelCharacteristics.setValue(&level, 1);
+    _batteryLevelCharacteristics.notify();
 }
