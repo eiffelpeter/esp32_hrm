@@ -80,9 +80,9 @@ void BLEHelper::setup()
         manufacturerNameId, BLEProperty::Read, BLEPermission::ReadOpen);
     manufacturer.setValue(String("JHT"));
 
-  //  BLEService batteryLevelService = server.createService(batteryLevelServiceId);
-  //  _batteryLevelCharacteristics = batteryLevelService.createCharacteristic(
-  //      batteryLevelId, BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
+    BLEService batteryLevelService = server.createService(batteryLevelServiceId);
+    _batteryLevelCharacteristics = batteryLevelService.createCharacteristic(
+        batteryLevelId, BLEProperty::Read | BLEProperty::Notify, BLEPermission::ReadOpen);
 
     status = server.start(); // v4.0 必要：建立完所有 service 後、廣播前呼叫
     if (!status) {

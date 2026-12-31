@@ -28,7 +28,7 @@ void loop() {
 
 
   // refresh every 1sec
-  if (millis() - tick > 1000) {
+  if (millis() - tick >= 1000) {
     tick = millis();
 
     heartRate += change;
@@ -48,10 +48,10 @@ void loop() {
     if (bleHelper.connected) {
 
       bleHelper.notifyHeartRate(heartRate);
-      //bleHelper.notifyBatteryLevel(batteryLevel);
+      bleHelper.notifyBatteryLevel(batteryLevel);
 
 #if CONFIG_IDF_TARGET_ESP32S3
-      rgbLedWrite(LED_BUILTIN, 0, /*RGB_BRIGHTNESS*/ 8, 0);  // Green
+      rgbLedWrite(LED_BUILTIN, 0, /*RGB_BRIGHTNESS*/ 4, 0);  // Green
 #else
       digitalWrite(LED_BUILTIN, HIGH);
 #endif
